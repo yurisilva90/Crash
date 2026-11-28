@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Crash History Collector (local)",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "Captura localmente as rodadas visíveis do Crash e as envia somente para o coletor no próprio VPS.",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": ["http://127.0.0.1:8765/*", "https://bc.game/*", "https://bc.app/*"],
