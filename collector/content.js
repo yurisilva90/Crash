@@ -214,13 +214,35 @@
     }
     // A tabela "Histórico" traz: ID da rodada, resultado e hash. Este formato
     // continua disponível mesmo quando o banner ao vivo exibe só multiplicadores.
-    const historyRe = /\b(\d{7,8})\s+(\d+(?:[.,]\d+)?)\s+([a-f0-9]{64})\b/gi;
-    for (const match of text.matchAll(historyRe)) {
-      add(rows, match[1], match[2]);
-      hashRows.set(match[1], {
-        round_id: Number(match[1]),
-        multiplier: Number(String(match[2]).replace(',', '.')),
-        game_hash: match[3].toLowerCase(),
+    // Extrai cada hash do próprio elemento da linha, evitando desalinhamento
+    // entre colunas quando o texto global da página é reordenado pelo layout.
+    const historyRowNodes = [...document.querySelectorAll('div,tr')];
+    const idPattern = /\b\d{7,8}\b/g;
+    const hashPattern = /\b[a-f0-9]{64}\b/gi;
+    for (const node of historyRowNodes) {
+      const rowText = (node.innerText || node.textContent || '').replace(/\u00a0/g, ' ').trim();
+      if (!rowText || rowText.length > 240) continue;
+      const idMatches = [...rowText.matchAll(idPattern)];
+      const hashMatches = [...rowText.matchAll(hashPattern)];
+      if (idMatches.length !== 1 || hashMatches.length !== 1) continue;
+      const beforeHash = rowText.slice(0, hashMatches[0].index);
+      const numberMatches = [...beforeHash.matchAll(/\b(\d+(?:[.,]\d+)?)\s*[×x]?\b/g)];
+      if (numberMatches.length < 2) continue;
+      const roundId = Number(idMatches[0][0]);
+      const multiplier = Number(numberMatches[numberMatches.length - 1][1].replace(',', '.'));
+      if (!Number.isSafeInteger(roundId) || !Number.isFinite(multiplier) || multiplier < 1) continue;
+      const childHasRow = [...node.children].some(child => {
+        const childText = (child.innerText || child.textContent || '').replace(/\u00a0/g, ' ').trim();
+        return childText.length <= 240 &&
+          [...childText.matchAll(idPattern)].length === 1 &&
+          [...childText.matchAll(hashPattern)].length === 1;
+      });
+      if (childHasRow) continue;
+      add(rows, roundId, multiplier);
+      hashRows.set(roundId, {
+        round_id: roundId,
+        multiplier,
+        game_hash: hashMatches[0][0].toLowerCase(),
         captured_at: new Date().toISOString()
       });
     }
