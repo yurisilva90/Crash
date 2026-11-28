@@ -25,7 +25,7 @@ async function flushOutbox() {
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: 'bc-game-crash-extension', rows: batch.rows })
+          body: JSON.stringify({ source: 'bc-game-crash-extension', rows: batch.rows, hash_rows: batch.hash_rows || [] })
         });
         if (!response.ok) break;
         queue = queue.slice(1);
@@ -39,13 +39,17 @@ async function flushOutbox() {
   }
 }
 
-async function enqueueRows(rows) {
-  if (!Array.isArray(rows) || !rows.length) return;
+async function enqueueRows(rows, hashRows = []) {
+  rows = Array.isArray(rows) ? rows : [];
+  hashRows = Array.isArray(hashRows) ? hashRows : [];
+  if (!rows.length && !hashRows.length) return;
   const queue = await readOutbox();
   const queuedIds = new Set(queue.flatMap(batch => (batch.rows || []).map(row => String(row.id))));
+  const queuedHashIds = new Set(queue.flatMap(batch => (batch.hash_rows || []).map(row => String(row.round_id))));
   const fresh = rows.filter(row => row && row.id != null && !queuedIds.has(String(row.id)));
-  if (!fresh.length) return;
-  queue.push({ created_at: new Date().toISOString(), rows: fresh });
+  const freshHashes = hashRows.filter(row => row && row.round_id != null && !queuedHashIds.has(String(row.round_id)));
+  if (!fresh.length && !freshHashes.length) return;
+  queue.push({ created_at: new Date().toISOString(), rows: fresh, hash_rows: freshHashes });
   await writeOutbox(queue);
   await flushOutbox();
 }
@@ -93,15 +97,15 @@ chrome.alarms.onAlarm.addListener(alarm => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender) => {
-  const isRounds = message?.type === 'rounds' && Array.isArray(message.rows);
+  const isRounds = message?.type === 'rounds' && (Array.isArray(message.rows) || Array.isArray(message.hash_rows));
   const isMetrics = message?.type === 'live-metrics' && message.metrics;
   const isAccountStatus = message?.type === 'account-status' && message.accountStatus;
   if (!isRounds && !isMetrics && !isAccountStatus) return;
   if (isRounds) {
-    enqueueRows(message.rows).then(() => {
-    if (!message.rows.length || !sender.tab?.id ||
+    enqueueRows(message.rows || [], message.hash_rows || []).then(() => {
+    if (!(message.rows || []).length || !sender.tab?.id ||
         sender.tab.url?.includes(recoveryMarker)) return;
-    const latest = Math.max(...message.rows.map(row => Number(row.id)).filter(Number.isFinite));
+    const latest = Math.max(...(message.rows || []).map(row => Number(row.id)).filter(Number.isFinite));
     if (!Number.isFinite(latest)) return;
     const now = Date.now();
     const progress = regularProgress.get(sender.tab.id);
