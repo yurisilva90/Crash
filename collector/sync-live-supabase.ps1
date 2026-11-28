@@ -74,47 +74,6 @@ try {
       foreach ($row in $chunk) { [void]$synced.Add([string]$row.round_id) }
     }
   }
-  # Hashes são sincronizadas pelo endpoint validado da Edge Function.
-  # Ela fecha a cadeia SHA-256 contra a última âncora confiável e recalcula o payout.
-  $hashSyncedPath = Join-Path $DataDirectory 'hash-supabase-synced-ids.txt'
-  $hashSynced = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-  if (Test-Path -LiteralPath $hashSyncedPath) {
-    Get-Content -LiteralPath $hashSyncedPath | ForEach-Object { [void]$hashSynced.Add([string]$_) }
-  }
-  $hashFiles = @(Get-ChildItem -LiteralPath $DataDirectory -Filter 'crash-hashes-*.jsonl' -File -ErrorAction SilentlyContinue)
-  $allHashRows = @($hashFiles | ForEach-Object {
-    Get-Content -LiteralPath $_.FullName | ForEach-Object {
-      try { $_ | ConvertFrom-Json } catch { }
-    }
-  } | Where-Object {
-    $_ -and $_.round_id -match '^\d{7,8}$' -and $_.game_hash -match '^[a-fA-F0-9]{64}$' -and -not $hashSynced.Contains([string]$_.round_id)
-  } | Sort-Object { [Int64]$_.round_id })
-  $hashSent = 0
-  $hashError = $null
-  if ($allHashRows.Count) {
-    $hashEndpoint = "$($config.projectUrl.TrimEnd('/'))/functions/v1/crash-ingest"
-    $hashHeaders = @{ 'Content-Type' = 'application/json' }
-    for ($offset = 0; $offset -lt $allHashRows.Count; $offset += 150) {
-      $end = [Math]::Min($offset + 149, $allHashRows.Count - 1)
-      $chunk = @($allHashRows[$offset..$end] | ForEach-Object {
-        [pscustomobject]@{
-          round_id = [Int64]$_.round_id
-          multiplier = [decimal]$_.multiplier
-          game_hash = ([string]$_.game_hash).ToLowerInvariant()
-        }
-      })
-      try {
-        $body = @{ rows = $chunk } | ConvertTo-Json -Compress -Depth 5
-        $syncResult = Invoke-RestMethod -Method Post -Uri $hashEndpoint -Headers $hashHeaders -ContentType 'application/json' -Body $body -TimeoutSec 60
-        $chunk.round_id | Add-Content -LiteralPath $hashSyncedPath -Encoding utf8
-        foreach ($row in $chunk) { [void]$hashSynced.Add([string]$row.round_id) }
-        $hashSent += [int]($syncResult.saved -as [int])
-      } catch {
-        $hashError = $_.Exception.Message
-        break
-      }
-    }
-  }
   $runtimeStatusPath = Join-Path $DataDirectory 'runtime-status-v2.json'
   $runtimeSent = $false
   if (Test-Path -LiteralPath $runtimeStatusPath) {
@@ -126,7 +85,7 @@ try {
       $runtimeError = $_.Exception.Message
     }
   }
-  $result = [pscustomobject]@{ completed_at_utc = [DateTime]::UtcNow.ToString('o'); sent = $pending.Count; hash_rows_sent = $hashSent; hash_sync_error = $hashError; runtime_sent = $runtimeSent; runtime_error = $runtimeError; latest_csv = $latest.Name; mode = 'incremental' }
+  $result = [pscustomobject]@{ completed_at_utc = [DateTime]::UtcNow.ToString('o'); sent = $pending.Count; runtime_sent = $runtimeSent; runtime_error = $runtimeError; latest_csv = $latest.Name; mode = 'incremental' }
   $result | ConvertTo-Json | Set-Content -LiteralPath $statusPath -Encoding utf8
   $result | ConvertTo-Json -Compress
 } finally {
