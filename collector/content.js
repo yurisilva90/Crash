@@ -1,5 +1,5 @@
 (() => {
-  console.info('[Crash History Collector] content iniciado v1.0.18');
+  console.info('[Crash History Collector] content iniciado v1.0.16');
   const seen = new Set();
   let recoveringHistory = false;
   let stopped = false;
@@ -45,9 +45,9 @@
     clearTimeout(startupTimer);
   }
 
-  function sendRows(rows, hashRows = []) {
-    if ((!rows.length && !hashRows.length) || stopped) return;
-    const payload = JSON.stringify({ source: 'bc-game-crash-extension', rows, hash_rows: hashRows });
+  function sendRows(rows) {
+    if (!rows.length || stopped) return;
+    const payload = JSON.stringify({ source: 'bc-game-crash-extension', rows });
     // Envio direto primeiro: o painel não pode depender da resposta do
     // service worker, que pode estar reiniciando após uma atualização da
     // extensão. O receptor deduplica os IDs, então o worker continua seguro
@@ -58,10 +58,10 @@
       body: payload
     }).then(response => {
       if (response.ok || !extensionAlive()) return;
-      try { runtime.sendMessage({ type: 'rounds', rows, hash_rows: hashRows }).catch(() => {}); } catch { }
+      try { runtime.sendMessage({ type: 'rounds', rows }).catch(() => {}); } catch { }
     }).catch(() => {
       if (!extensionAlive()) return;
-      try { runtime.sendMessage({ type: 'rounds', rows, hash_rows: hashRows }).catch(() => {}); } catch { }
+      try { runtime.sendMessage({ type: 'rounds', rows }).catch(() => {}); } catch { }
     });
   }
 
@@ -205,7 +205,6 @@
     const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     sendLiveMetrics(lines);
     const rows = [];
-    const hashRows = new Map();
     for (let i = 0; i + 1 < lines.length; i++) {
       if (!idRe.test(lines[i])) continue;
       const match = lines[i + 1].match(multRe);
@@ -214,38 +213,8 @@
     }
     // A tabela "Histórico" traz: ID da rodada, resultado e hash. Este formato
     // continua disponível mesmo quando o banner ao vivo exibe só multiplicadores.
-    // Extrai cada hash do próprio elemento da linha, evitando desalinhamento
-    // entre colunas quando o texto global da página é reordenado pelo layout.
-    const historyRowNodes = [...document.querySelectorAll('div,tr')];
-    const idPattern = /\b\d{7,8}\b/g;
-    const hashPattern = /\b[a-f0-9]{64}\b/gi;
-    for (const node of historyRowNodes) {
-      const rowText = (node.innerText || node.textContent || '').replace(/\u00a0/g, ' ').trim();
-      if (!rowText || rowText.length > 240) continue;
-      const idMatches = [...rowText.matchAll(idPattern)];
-      const hashMatches = [...rowText.matchAll(hashPattern)];
-      if (idMatches.length !== 1 || hashMatches.length !== 1) continue;
-      const beforeHash = rowText.slice(0, hashMatches[0].index);
-      const numberMatches = [...beforeHash.matchAll(/\b(\d+(?:[.,]\d+)?)\s*[×x]?\b/g)];
-      if (numberMatches.length < 2) continue;
-      const roundId = Number(idMatches[0][0]);
-      const multiplier = Number(numberMatches[numberMatches.length - 1][1].replace(',', '.'));
-      if (!Number.isSafeInteger(roundId) || !Number.isFinite(multiplier) || multiplier < 1) continue;
-      const childHasRow = [...node.children].some(child => {
-        const childText = (child.innerText || child.textContent || '').replace(/\u00a0/g, ' ').trim();
-        return childText.length <= 240 &&
-          [...childText.matchAll(idPattern)].length === 1 &&
-          [...childText.matchAll(hashPattern)].length === 1;
-      });
-      if (childHasRow) continue;
-      add(rows, roundId, multiplier);
-      hashRows.set(roundId, {
-        round_id: roundId,
-        multiplier,
-        game_hash: hashMatches[0][0].toLowerCase(),
-        captured_at: new Date().toISOString()
-      });
-    }
+    const historyRe = /\b(\d{6,})\s+(\d+(?:[.,]\d+)?)\s+(?=[a-f0-9]{32,}\b)/gi;
+    for (const match of text.matchAll(historyRe)) add(rows, match[1], match[2]);
     // A aba Histórico > Análise exibe o ID e o multiplicador sem o hash,
     // podendo colocá-los na mesma linha ou em linhas separadas. Capturar os
     // dois formatos garante que a recuperação histórica realmente envie as
@@ -255,10 +224,9 @@
     // Na tabela responsiva "Histórico", o ID, o resultado e o hash podem
     // aparecer em linhas/nós separados. Restringir a busca ao bloco da
     // tabela evita confundir IDs de apostas/jogadores com rodadas.
-    const lowerText = text.toLowerCase();
-    const historyHeader = Math.max(lowerText.lastIndexOf('id do jogo'), lowerText.lastIndexOf('game id'));
+    const historyHeader = text.toLowerCase().lastIndexOf('id do jogo');
     if (historyHeader >= 0) {
-      const tableEnd = Math.max(lowerText.indexOf('mostrar mais', historyHeader), lowerText.indexOf('show more', historyHeader));
+      const tableEnd = text.toLowerCase().indexOf('mostrar mais', historyHeader);
       const tableText = text.slice(historyHeader, tableEnd >= 0 ? tableEnd : historyHeader + 12000);
       const tableRe = /\b(\d{7,8})\b\s+(\d+(?:[.,]\d+)?)\b/g;
       for (const match of tableText.matchAll(tableRe)) add(rows, match[1], match[2]);
@@ -300,7 +268,7 @@
         lastLiveRoundId = latest;
       }
     }
-    sendRows(rows, [...hashRows.values()]);
+    sendRows(rows);
     // Depois de atualizar a última rodada, o próximo status já identifica
     // exatamente a rodada que o painel deve validar.
     sendAccountStatus();
@@ -311,7 +279,7 @@
   // "Mostrar Mais", que pertence à lista de jogadores e não ao histórico.
   function restoreLiveHistory() {
     const button = [...document.querySelectorAll('button')]
-      .find(el => el.getAttribute('role') !== 'tab' && /^(histórico|history)$/i.test(el.textContent.trim()));
+      .find(el => el.getAttribute('role') !== 'tab' && el.textContent.trim() === 'Histórico');
     button?.click();
   }
   function recoverHistory() {
@@ -319,7 +287,7 @@
     if (recoveringHistory) return;
     recoveringHistory = true;
     const historyTab = [...document.querySelectorAll('button,[role="tab"]')]
-      .find(el => /^(histórico|history)$/i.test(el.textContent.trim()));
+      .find(el => el.textContent.trim() === 'Histórico');
     historyTab?.click();
     let attempts = 0;
     recoveryTimer = setInterval(() => {
@@ -328,7 +296,7 @@
         .find(el => /^\d{1,3}\s+of\s+\d{1,3}$/.test(el.textContent.trim()));
       if (!pageLabel) {
         const analysisTab = [...document.querySelectorAll('button')]
-          .find(el => /^(análise|analysis)$/i.test(el.textContent.trim()));
+          .find(el => el.textContent.trim() === 'Análise');
         if (analysisTab && attempts++ < 15) {
           analysisTab.click();
           return;
@@ -399,7 +367,7 @@
     const selectHistoryTimer = setInterval(() => {
       if (recoveringHistory) return;
       const tab = [...document.querySelectorAll('[role="tab"]')]
-        .find(el => /^(histórico|history)$/i.test(el.textContent.trim()));
+        .find(el => el.textContent.trim() === 'Histórico');
       if (tab) {
         if (tab.getAttribute('aria-selected') !== 'true') tab.click();
         clearInterval(selectHistoryTimer);
