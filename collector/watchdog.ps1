@@ -115,7 +115,7 @@ $supabaseStale = $null -eq $supabaseAge -or $supabaseAge -gt $MaxAgeMinutes
 $syncLag = $null -ne $latestLocalRound -and ($null -eq $supabaseRound -or $supabaseRound -lt $latestLocalRound)
 $chromeRunning = @(Get-Process -Name chrome -ErrorAction SilentlyContinue).Count -gt 0
 $chromeRecoveryOpened = $false
-$crashUrl = 'https://bc.app/game/crash?collector_recovery=1'
+$crashUrl = 'https://bc.game/pt/game/crash?collector_recovery=1'
 $activityPath = Join-Path $DataDirectory 'receiver-activity.json'
 $activity = $null
 if (Test-Path -LiteralPath $activityPath) {
