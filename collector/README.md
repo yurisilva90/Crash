@@ -1,33 +1,34 @@
 # Coletor local de histórico — Crash
 
-Este projeto não aposta, não lê credenciais e não envia dados para fora do VPS. A extensão lê somente os pares `ID da rodada + multiplicador` visíveis em `bc.game` e envia-os para `127.0.0.1`.
+A extensão captura dados públicos do histórico do BC.Game Crash: ID, multiplicador e hash SHA-256 completa. O Chrome envia os dados ao receptor local do VPS (127.0.0.1:8765); o sincronizador existente envia os resultados ao Supabase.
 
-## 1. Iniciar o receptor local
+## Instalação / atualização no VPS
 
-Abra o PowerShell nesta pasta e rode:
+1. Atualize a pasta collector com a versão atual do repositório.
+2. Abra chrome://extensions no Chrome do VPS.
+3. Clique em Atualizar na extensão Crash History Collector (ou recarregue a extensão).
+4. Abra https://bc.app/game/crash e mantenha a aba aberta.
 
-```powershell
-.\receiver.ps1
-```
+O manifesto aceita tanto bc.app quanto bc.game. O watchdog agora abre bc.app/game/crash quando precisa recuperar o histórico.
 
-Teste em outra janela com `Invoke-WebRequest http://127.0.0.1:8765/health`.
+## Fluxo automático
 
-Os arquivos diários ficarão em `data\crash-AAAA-MM-DD.csv` e `.jsonl`.
+1. A extensão verifica o DOM do histórico a cada 2,5 segundos e extrai as hashes de 64 caracteres.
+2. O receptor local arquiva as hashes em data/crash-hashes-AAAA-MM-DD.jsonl, sem duplicar IDs.
+3. O sincronizador existente (live-sync.ps1, intervalo padrão de 2 segundos) envia os lotes ao endpoint crash-ingest do Supabase.
+4. A Edge Function valida a cadeia SHA-256 contra a última rodada confiável, recalcula o multiplicador usando o salt armazenado e só então grava/atualiza as linhas em public.crash_rounds.
 
-## 2. Carregar a extensão no Chrome
+## Verificação
 
-1. Abra `chrome://extensions`.
-2. Ative **Modo do desenvolvedor**.
-3. Clique **Carregar sem compactação** e selecione esta pasta.
-4. Mantenha a aba do Crash aberta no VPS.
+- Receptor local: http://127.0.0.1:8765/health
+- Status de sincronização: data/supabase-live-sync-status.json
+- IDs de hashes arquivadas: data/hash-round-ids.txt
+- IDs de hashes sincronizadas: data/hash-supabase-synced-ids.txt
 
-## 3. Iniciar junto com o VPS (opcional)
+O campo captured_at é o momento em que a coleta ocorreu, não o horário oficial da rodada, que não é fornecido pela tabela pública.
 
-Em PowerShell com privilégios de administrador, execute `./install-autostart.ps1`. A tarefa `CrashHistoryCollector` iniciará o receptor no boot.
+## Limitações
 
-## Limitações importantes
-
-- A extensão precisa estar instalada e o Chrome/aba precisam ficar abertos; o receptor local sozinho não captura nada.
-- O coletor evita IDs repetidos e grava UTC para facilitar auditoria.
-- Mudanças no layout do site podem exigir ajuste no `content.js`.
-- Dados históricos descrevem resultados; não tornam rodadas futuras previsíveis.
+- O Chrome e a aba do Crash precisam permanecer abertos no VPS.
+- Se o BC.Game apresentar hCaptcha ou bloquear o histórico, a captura pausa até a tabela voltar a ficar disponível.
+- O coletor não faz login, não aposta e não interage com controles de aposta.
