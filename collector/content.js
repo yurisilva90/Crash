@@ -233,9 +233,10 @@
     // Na tabela responsiva "Histórico", o ID, o resultado e o hash podem
     // aparecer em linhas/nós separados. Restringir a busca ao bloco da
     // tabela evita confundir IDs de apostas/jogadores com rodadas.
-    const historyHeader = text.toLowerCase().lastIndexOf('id do jogo');
+    const lowerText = text.toLowerCase();
+    const historyHeader = Math.max(lowerText.lastIndexOf('id do jogo'), lowerText.lastIndexOf('game id'));
     if (historyHeader >= 0) {
-      const tableEnd = text.toLowerCase().indexOf('mostrar mais', historyHeader);
+      const tableEnd = Math.max(lowerText.indexOf('mostrar mais', historyHeader), lowerText.indexOf('show more', historyHeader));
       const tableText = text.slice(historyHeader, tableEnd >= 0 ? tableEnd : historyHeader + 12000);
       const tableRe = /\b(\d{7,8})\b\s+(\d+(?:[.,]\d+)?)\b/g;
       for (const match of tableText.matchAll(tableRe)) add(rows, match[1], match[2]);
@@ -288,7 +289,7 @@
   // "Mostrar Mais", que pertence à lista de jogadores e não ao histórico.
   function restoreLiveHistory() {
     const button = [...document.querySelectorAll('button')]
-      .find(el => el.getAttribute('role') !== 'tab' && el.textContent.trim() === 'Histórico');
+      .find(el => el.getAttribute('role') !== 'tab' && /^(histórico|history)$/i.test(el.textContent.trim()));
     button?.click();
   }
   function recoverHistory() {
@@ -296,7 +297,7 @@
     if (recoveringHistory) return;
     recoveringHistory = true;
     const historyTab = [...document.querySelectorAll('button,[role="tab"]')]
-      .find(el => el.textContent.trim() === 'Histórico');
+      .find(el => /^(histórico|history)$/i.test(el.textContent.trim()));
     historyTab?.click();
     let attempts = 0;
     recoveryTimer = setInterval(() => {
@@ -305,7 +306,7 @@
         .find(el => /^\d{1,3}\s+of\s+\d{1,3}$/.test(el.textContent.trim()));
       if (!pageLabel) {
         const analysisTab = [...document.querySelectorAll('button')]
-          .find(el => el.textContent.trim() === 'Análise');
+          .find(el => /^(análise|analysis)$/i.test(el.textContent.trim()));
         if (analysisTab && attempts++ < 15) {
           analysisTab.click();
           return;
@@ -376,7 +377,7 @@
     const selectHistoryTimer = setInterval(() => {
       if (recoveringHistory) return;
       const tab = [...document.querySelectorAll('[role="tab"]')]
-        .find(el => el.textContent.trim() === 'Histórico');
+        .find(el => /^(histórico|history)$/i.test(el.textContent.trim()));
       if (tab) {
         if (tab.getAttribute('aria-selected') !== 'true') tab.click();
         clearInterval(selectHistoryTimer);
