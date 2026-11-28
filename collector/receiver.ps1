@@ -22,11 +22,6 @@ $controlToken = (Get-Content -LiteralPath $controlTokenPath -Raw).Trim()
 $lastMapBuildUtc = [DateTime]::MinValue
 $mapBuildProcess = $null
 $existing = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-$hashIdsIndexPath = Join-Path $DataDirectory 'hash-round-ids.txt'
-$hashExisting = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-if (Test-Path $hashIdsIndexPath) {
-  Get-Content -LiteralPath $hashIdsIndexPath | ForEach-Object { [void]$hashExisting.Add([string]$_) }
-}
 if (Test-Path $idsIndexPath) {
   Get-Content -LiteralPath $idsIndexPath | ForEach-Object { [void]$existing.Add([string]$_) }
 } else {
@@ -125,25 +120,6 @@ while ($true) {
     } | ConvertTo-Json -Compress | Add-Content -LiteralPath $payloadArchivePath -Encoding utf8
     $payload = $rawBody | ConvertFrom-Json
     $today = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
-    $storedHashRows = 0
-    $hashArchivePath = Join-Path $DataDirectory "crash-hashes-$today.jsonl"
-    foreach ($hashRow in @($payload.hash_rows)) {
-      $id = [string]$hashRow.round_id
-      $mult = [double]$hashRow.multiplier
-      $hash = ([string]$hashRow.game_hash).ToLowerInvariant()
-      if ($id -notmatch '^\d{7,8}$' -or $mult -lt 1 -or $hash -notmatch '^[a-f0-9]{64}$') { continue }
-      if (-not $hashExisting.Add($id)) { continue }
-      $capturedAt = if ($hashRow.captured_at) { [string]$hashRow.captured_at } else { [DateTime]::UtcNow.ToString('o') }
-      [pscustomobject]@{
-        round_id = [Int64]$id
-        multiplier = $mult
-        game_hash = $hash
-        captured_at = $capturedAt
-        source = 'bc-app-live-collector'
-      } | ConvertTo-Json -Compress | Add-Content -LiteralPath $hashArchivePath -Encoding utf8
-      $id | Add-Content -LiteralPath $hashIdsIndexPath -Encoding utf8
-      $storedHashRows++
-    }
     $csv = Join-Path $DataDirectory "crash-$today.csv"
     $jsonl = Join-Path $DataDirectory "crash-$today.jsonl"
     # List evita a cópia do array inteiro a cada rodada recebida.
@@ -251,11 +227,10 @@ while ($true) {
       source = [string]$payload.source
       payload_rows = @($payload.rows).Count
       stored_rows = $newRows.Count
-      stored_hash_rows = $storedHashRows
       stored_live_metrics = $storedMetrics
       stored_account_status = $storedAccountStatus
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $DataDirectory 'receiver-activity.json') -Encoding utf8
-    Send-Json $writer 200 @{ ok = $true; received = @($payload.rows).Count; stored = $newRows.Count; stored_hash_rows = $storedHashRows; stored_live_metrics = $storedMetrics; stored_account_status = $storedAccountStatus }
+    Send-Json $writer 200 @{ ok = $true; received = @($payload.rows).Count; stored = $newRows.Count; stored_live_metrics = $storedMetrics; stored_account_status = $storedAccountStatus }
   } catch {
     try { Send-Json $writer 500 @{ error = $_.Exception.Message } } catch { }
   } finally {
