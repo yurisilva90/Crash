@@ -45,9 +45,9 @@
     clearTimeout(startupTimer);
   }
 
-  function sendRows(rows) {
-    if (!rows.length || stopped) return;
-    const payload = JSON.stringify({ source: 'bc-game-crash-extension', rows });
+  function sendRows(rows, hashRows = []) {
+    if ((!rows.length && !hashRows.length) || stopped) return;
+    const payload = JSON.stringify({ source: 'bc-game-crash-extension', rows, hash_rows: hashRows });
     // Envio direto primeiro: o painel não pode depender da resposta do
     // service worker, que pode estar reiniciando após uma atualização da
     // extensão. O receptor deduplica os IDs, então o worker continua seguro
@@ -58,7 +58,7 @@
       body: payload
     }).then(response => {
       if (response.ok || !extensionAlive()) return;
-      try { runtime.sendMessage({ type: 'rounds', rows }).catch(() => {}); } catch { }
+      try { runtime.sendMessage({ type: 'rounds', rows, hash_rows: hashRows }).catch(() => {}); } catch { }
     }).catch(() => {
       if (!extensionAlive()) return;
       try { runtime.sendMessage({ type: 'rounds', rows }).catch(() => {}); } catch { }
@@ -205,6 +205,7 @@
     const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     sendLiveMetrics(lines);
     const rows = [];
+    const hashRows = new Map();
     for (let i = 0; i + 1 < lines.length; i++) {
       if (!idRe.test(lines[i])) continue;
       const match = lines[i + 1].match(multRe);
@@ -213,8 +214,16 @@
     }
     // A tabela "Histórico" traz: ID da rodada, resultado e hash. Este formato
     // continua disponível mesmo quando o banner ao vivo exibe só multiplicadores.
-    const historyRe = /\b(\d{6,})\s+(\d+(?:[.,]\d+)?)\s+(?=[a-f0-9]{32,}\b)/gi;
-    for (const match of text.matchAll(historyRe)) add(rows, match[1], match[2]);
+    const historyRe = /\b(\d{7,8})\s+(\d+(?:[.,]\d+)?)\s+([a-f0-9]{64})\b/gi;
+    for (const match of text.matchAll(historyRe)) {
+      add(rows, match[1], match[2]);
+      hashRows.set(match[1], {
+        round_id: Number(match[1]),
+        multiplier: Number(String(match[2]).replace(',', '.')),
+        game_hash: match[3].toLowerCase(),
+        captured_at: new Date().toISOString()
+      });
+    }
     // A aba Histórico > Análise exibe o ID e o multiplicador sem o hash,
     // podendo colocá-los na mesma linha ou em linhas separadas. Capturar os
     // dois formatos garante que a recuperação histórica realmente envie as
@@ -268,7 +277,7 @@
         lastLiveRoundId = latest;
       }
     }
-    sendRows(rows);
+    sendRows(rows, [...hashRows.values()]);
     // Depois de atualizar a última rodada, o próximo status já identifica
     // exatamente a rodada que o painel deve validar.
     sendAccountStatus();
