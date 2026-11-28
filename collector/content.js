@@ -1,5 +1,5 @@
 (() => {
-  console.info('[Crash History Collector] content iniciado v1.0.16');
+  console.info('[Crash History Collector] content iniciado v1.0.18');
   const seen = new Set();
   let recoveringHistory = false;
   let stopped = false;
