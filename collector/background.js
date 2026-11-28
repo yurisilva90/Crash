@@ -58,7 +58,7 @@ async function enqueueRows(rows, hashRows = []) {
 // fonte de rodadas, mantém uma; quando uma aba normal assume o fluxo ao vivo,
 // pode fechar todas sem interromper a coleta.
 async function cleanRecoveryTabs(closeAll = false) {
-  const tabs = (await chrome.tabs.query({ url: 'https://bc.game/*/game/crash*' }))
+  const tabs = (await chrome.tabs.query({ url: ['https://bc.game/*/game/crash*', 'https://bc.app/game/crash*', 'https://bc.app/*/game/crash*'] }))
     .filter(tab => tab.id && tab.url?.includes(recoveryMarker))
     .sort((a, b) => a.id - b.id);
   const toClose = closeAll ? tabs : tabs.slice(0, -1);
@@ -70,7 +70,7 @@ async function dispatchHistoryRecovery() {
     const response = await fetch(recoveryEndpoint, { cache: 'no-store' });
     const request = await response.json();
     if (!request?.recovery_required) return;
-    const tabs = await chrome.tabs.query({ url: 'https://bc.game/*/game/crash*' });
+    const tabs = await chrome.tabs.query({ url: ['https://bc.game/*/game/crash*', 'https://bc.app/game/crash*', 'https://bc.app/*/game/crash*'] });
     for (const tab of tabs) {
       if (tab.id) chrome.tabs.sendMessage(tab.id, { type: 'recover-history' }).catch(() => {});
     }
