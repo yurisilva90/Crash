@@ -2,14 +2,15 @@
 
 A extensão captura dados públicos do histórico do BC.Game Crash: ID, multiplicador e hash SHA-256 completa. O Chrome envia os dados ao receptor local do VPS (127.0.0.1:8765); o sincronizador existente envia os resultados ao Supabase.
 
-## Instalação / atualização no VPS
+## Atualizar o VPS
 
-1. Atualize a pasta collector com a versão atual do repositório.
-2. Abra chrome://extensions no Chrome do VPS.
-3. Clique em Atualizar na extensão Crash History Collector (ou recarregue a extensão).
-4. Abra https://bc.app/game/crash e mantenha a aba aberta.
+No PowerShell, na pasta raiz do clone Git do repositório, execute:
 
-O manifesto aceita tanto bc.app quanto bc.game. O watchdog agora abre bc.app/game/crash quando precisa recuperar o histórico.
+    powershell -ExecutionPolicy Bypass -File .\collector\update-vps.ps1
+
+O script executa git pull, reinicia o receptor e o sincronizador e abre chrome://extensions. Clique em Recarregar na extensão Crash History Collector e depois atualize a aba do jogo.
+
+Se o repositório estiver em outra pasta, execute o script usando o caminho completo.
 
 ## Fluxo automático
 
