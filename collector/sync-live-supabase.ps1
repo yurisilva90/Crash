@@ -87,41 +87,7 @@ try {
       try { $_ | ConvertFrom-Json } catch { }
     }
   } | Where-Object {
-    $_ -and $_.round_id -match '^\d{7,8}
-  $runtimeSent = $false
-  if (Test-Path -LiteralPath $runtimeStatusPath) {
-    try {
-      $pythonResult = & python (Join-Path $PSScriptRoot 'sync-runtime-supabase.py') $PSScriptRoot $runtimeStatusPath 2>&1
-      if ($LASTEXITCODE -ne 0) { throw ($pythonResult -join "`n") }
-      $runtimeSent = [bool](($pythonResult | Select-Object -Last 1 | ConvertFrom-Json).runtime_sent)
-    } catch {
-      $runtimeError = $_.Exception.Message
-    }
-  }
-  $result = [pscustomobject]@{ completed_at_utc = [DateTime]::UtcNow.ToString('o'); sent = $pending.Count; hash_rows_sent = $hashSent; hash_sync_error = $hashError; runtime_sent = $runtimeSent; runtime_error = $runtimeError; latest_csv = $latest.Name; mode = 'incremental' }
-  $result | ConvertTo-Json | Set-Content -LiteralPath $statusPath -Encoding utf8
-  $result | ConvertTo-Json -Compress
-} finally {
-  Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
-}
- -and $_.game_hash -match '^[a-fA-F0-9]{64}
-  $runtimeSent = $false
-  if (Test-Path -LiteralPath $runtimeStatusPath) {
-    try {
-      $pythonResult = & python (Join-Path $PSScriptRoot 'sync-runtime-supabase.py') $PSScriptRoot $runtimeStatusPath 2>&1
-      if ($LASTEXITCODE -ne 0) { throw ($pythonResult -join "`n") }
-      $runtimeSent = [bool](($pythonResult | Select-Object -Last 1 | ConvertFrom-Json).runtime_sent)
-    } catch {
-      $runtimeError = $_.Exception.Message
-    }
-  }
-  $result = [pscustomobject]@{ completed_at_utc = [DateTime]::UtcNow.ToString('o'); sent = $pending.Count; runtime_sent = $runtimeSent; runtime_error = $runtimeError; latest_csv = $latest.Name; mode = 'incremental' }
-  $result | ConvertTo-Json | Set-Content -LiteralPath $statusPath -Encoding utf8
-  $result | ConvertTo-Json -Compress
-} finally {
-  Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
-}
- -and -not $hashSynced.Contains([string]$_.round_id)
+    $_ -and $_.round_id -match '^\d{7,8}$' -and $_.game_hash -match '^[a-fA-F0-9]{64}$' -and -not $hashSynced.Contains([string]$_.round_id)
   } | Sort-Object { [Int64]$_.round_id })
   $hashSent = 0
   $hashError = $null
@@ -160,7 +126,7 @@ try {
       $runtimeError = $_.Exception.Message
     }
   }
-  $result = [pscustomobject]@{ completed_at_utc = [DateTime]::UtcNow.ToString('o'); sent = $pending.Count; runtime_sent = $runtimeSent; runtime_error = $runtimeError; latest_csv = $latest.Name; mode = 'incremental' }
+  $result = [pscustomobject]@{ completed_at_utc = [DateTime]::UtcNow.ToString('o'); sent = $pending.Count; hash_rows_sent = $hashSent; hash_sync_error = $hashError; runtime_sent = $runtimeSent; runtime_error = $runtimeError; latest_csv = $latest.Name; mode = 'incremental' }
   $result | ConvertTo-Json | Set-Content -LiteralPath $statusPath -Encoding utf8
   $result | ConvertTo-Json -Compress
 } finally {
