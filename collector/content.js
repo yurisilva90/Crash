@@ -61,7 +61,7 @@
       try { runtime.sendMessage({ type: 'rounds', rows, hash_rows: hashRows }).catch(() => {}); } catch { }
     }).catch(() => {
       if (!extensionAlive()) return;
-      try { runtime.sendMessage({ type: 'rounds', rows }).catch(() => {}); } catch { }
+      try { runtime.sendMessage({ type: 'rounds', rows, hash_rows: hashRows }).catch(() => {}); } catch { }
     });
   }
 
