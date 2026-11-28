@@ -25,7 +25,7 @@ async function flushOutbox() {
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: 'bc-game-crash-extension', rows: batch.rows, hash_rows: batch.hash_rows || [] })
+          body: JSON.stringify({ source: 'bc-game-crash-extension', rows: batch.rows })
         });
         if (!response.ok) break;
         queue = queue.slice(1);
@@ -39,17 +39,13 @@ async function flushOutbox() {
   }
 }
 
-async function enqueueRows(rows, hashRows = []) {
-  rows = Array.isArray(rows) ? rows : [];
-  hashRows = Array.isArray(hashRows) ? hashRows : [];
-  if (!rows.length && !hashRows.length) return;
+async function enqueueRows(rows) {
+  if (!Array.isArray(rows) || !rows.length) return;
   const queue = await readOutbox();
   const queuedIds = new Set(queue.flatMap(batch => (batch.rows || []).map(row => String(row.id))));
-  const queuedHashIds = new Set(queue.flatMap(batch => (batch.hash_rows || []).map(row => String(row.round_id))));
   const fresh = rows.filter(row => row && row.id != null && !queuedIds.has(String(row.id)));
-  const freshHashes = hashRows.filter(row => row && row.round_id != null && !queuedHashIds.has(String(row.round_id)));
-  if (!fresh.length && !freshHashes.length) return;
-  queue.push({ created_at: new Date().toISOString(), rows: fresh, hash_rows: freshHashes });
+  if (!fresh.length) return;
+  queue.push({ created_at: new Date().toISOString(), rows: fresh });
   await writeOutbox(queue);
   await flushOutbox();
 }
@@ -58,7 +54,7 @@ async function enqueueRows(rows, hashRows = []) {
 // fonte de rodadas, mantém uma; quando uma aba normal assume o fluxo ao vivo,
 // pode fechar todas sem interromper a coleta.
 async function cleanRecoveryTabs(closeAll = false) {
-  const tabs = (await chrome.tabs.query({ url: ['https://bc.game/*/game/crash*', 'https://bc.app/game/crash*', 'https://bc.app/*/game/crash*'] }))
+  const tabs = (await chrome.tabs.query({ url: 'https://bc.game/*/game/crash*' }))
     .filter(tab => tab.id && tab.url?.includes(recoveryMarker))
     .sort((a, b) => a.id - b.id);
   const toClose = closeAll ? tabs : tabs.slice(0, -1);
@@ -70,7 +66,7 @@ async function dispatchHistoryRecovery() {
     const response = await fetch(recoveryEndpoint, { cache: 'no-store' });
     const request = await response.json();
     if (!request?.recovery_required) return;
-    const tabs = await chrome.tabs.query({ url: ['https://bc.game/*/game/crash*', 'https://bc.app/game/crash*', 'https://bc.app/*/game/crash*'] });
+    const tabs = await chrome.tabs.query({ url: 'https://bc.game/*/game/crash*' });
     for (const tab of tabs) {
       if (tab.id) chrome.tabs.sendMessage(tab.id, { type: 'recover-history' }).catch(() => {});
     }
@@ -97,15 +93,15 @@ chrome.alarms.onAlarm.addListener(alarm => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender) => {
-  const isRounds = message?.type === 'rounds' && (Array.isArray(message.rows) || Array.isArray(message.hash_rows));
+  const isRounds = message?.type === 'rounds' && Array.isArray(message.rows);
   const isMetrics = message?.type === 'live-metrics' && message.metrics;
   const isAccountStatus = message?.type === 'account-status' && message.accountStatus;
   if (!isRounds && !isMetrics && !isAccountStatus) return;
   if (isRounds) {
-    enqueueRows(message.rows || [], message.hash_rows || []).then(() => {
-    if (!(message.rows || []).length || !sender.tab?.id ||
+    enqueueRows(message.rows).then(() => {
+    if (!message.rows.length || !sender.tab?.id ||
         sender.tab.url?.includes(recoveryMarker)) return;
-    const latest = Math.max(...(message.rows || []).map(row => Number(row.id)).filter(Number.isFinite));
+    const latest = Math.max(...message.rows.map(row => Number(row.id)).filter(Number.isFinite));
     if (!Number.isFinite(latest)) return;
     const now = Date.now();
     const progress = regularProgress.get(sender.tab.id);
